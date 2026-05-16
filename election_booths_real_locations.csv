@@ -1,0 +1,16 @@
+booth_id,booth_name,district,latitude,longitude
+BTH001,Chennai Central Booth,Chennai,13.0827,80.2707
+BTH002,T Nagar Booth,Chennai,13.0418,80.2341
+BTH003,Velachery Booth,Chennai,12.9759,80.2209
+BTH004,Tambaram Booth,Chennai,12.9249,80.1
+BTH005,Anna Nagar Booth,Chennai,13.085,80.2101
+BTH006,Coimbatore Central,Coimbatore,11.0168,76.9558
+BTH007,Madurai South Booth,Madurai,9.9252,78.1198
+BTH008,Salem Junction Booth,Salem,11.6643,78.146
+BTH009,Trichy Booth,Tiruchirappalli,10.7905,78.7047
+BTH010,Tirunelveli Booth,Tirunelveli,8.7139,77.7567
+BTH011,Erode Booth,Erode,11.341,77.7172
+BTH012,Vellore Booth,Vellore,12.9165,79.1325
+BTH013,Thoothukudi Booth,Thoothukudi,8.7642,78.1348
+BTH014,Kanchipuram Booth,Kanchipuram,12.8342,79.7036
+BTH015,Cuddalore Booth,Cuddalore,11.7447,79.768

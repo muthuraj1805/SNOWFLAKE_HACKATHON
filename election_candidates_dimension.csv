@@ -1,0 +1,11 @@
+candidate_id,candidate_name,party_name,constituency,age,gender
+CAND001,Arun Kumar,DMK,Chennai Central,45,Male
+CAND002,Priya Raman,AIADMK,Chennai Central,52,Female
+CAND003,Vikram Singh,BJP,Coimbatore North,48,Male
+CAND004,Karthika Devi,INC,Madurai South,41,Female
+CAND005,Surya Prakash,NTK,Salem West,38,Male
+CAND006,Rahul Das,DMK,Tiruchirappalli,50,Male
+CAND007,Meena Lakshmi,AIADMK,Vellore East,44,Female
+CAND008,Ajith Raj,BJP,Tirunelveli,47,Male
+CAND009,Nisha Varma,INC,Erode Central,39,Female
+CAND010,Hari Krishnan,NTK,Thoothukudi,36,Male
