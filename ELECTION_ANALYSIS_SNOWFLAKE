@@ -1,0 +1,542 @@
+CREATE WAREHOUSE ELECTION_WH
+WITH
+WAREHOUSE_SIZE = 'XSMALL'
+AUTO_SUSPEND = 60
+AUTO_RESUME = TRUE;
+USE WAREHOUSE ELECTION_WH;
+CREATE DATABASE ELECTION_ANALYTICS_DB;
+SELECT CURRENT_WAREHOUSE(),
+       CURRENT_DATABASE();
+CREATE SCHEMA RAW;
+CREATE SCHEMA STAGE;
+CREATE SCHEMA CORE;
+CREATE SCHEMA MART;
+CREATE SCHEMA SECURITY;
+CREATE TABLE CORE.DIM_CANDIDATE (
+    candidate_key INTEGER AUTOINCREMENT,
+    candidate_id STRING,
+    candidate_name STRING,
+    political_party STRING,
+    constituency STRING,
+    election_year INTEGER
+);
+CREATE TABLE CORE.DIM_BOOTH (
+    booth_key INTEGER AUTOINCREMENT,
+    booth_id STRING,
+    booth_location STRING,
+    constituency STRING,
+    operational_status STRING
+);
+CREATE TABLE CORE.DIM_DATE (
+    date_key INTEGER,
+    full_date DATE,
+    day INTEGER,
+    month INTEGER,
+    year INTEGER,
+    quarter INTEGER
+);
+CREATE TABLE CORE.FACT_VOTES (
+    vote_key INTEGER AUTOINCREMENT,
+    vote_id STRING,
+    voter_key INTEGER,
+    candidate_key INTEGER,
+    booth_key INTEGER,
+    date_key INTEGER,
+    voting_timestamp TIMESTAMP,
+    vote_status STRING
+);
+SHOW TABLES IN SCHEMA CORE;
+CREATE TABLE CORE.DIM_VOTER (
+    voter_key INTEGER AUTOINCREMENT,
+    voter_id STRING,
+    voter_name STRING,
+    constituency STRING,
+    age INTEGER,
+    voter_status STRING
+);
+CREATE TABLE RAW.RAW_VOTERS (
+    voter_id STRING,
+    voter_name STRING,
+    constituency STRING,
+    age INTEGER,
+    voter_status STRING
+);
+CREATE TABLE RAW.RAW_CANDIDATES (
+    candidate_id STRING,
+    candidate_name STRING,
+    political_party STRING,
+    constituency STRING,
+    election_year INTEGER
+);
+CREATE TABLE RAW.RAW_BOOTHS (
+    booth_id STRING,
+    booth_location STRING,
+    constituency STRING,
+    operational_status STRING
+);
+CREATE TABLE RAW.RAW_VOTES (
+    vote_id STRING,
+    voter_id STRING,
+    candidate_id STRING,
+    booth_id STRING,
+    voting_timestamp TIMESTAMP,
+    vote_status STRING
+);
+SHOW TABLES IN SCHEMA RAW;
+CREATE TABLE RAW.RAW_ALERTS_JSON (
+    raw_data VARIANT
+);
+CREATE FILE FORMAT csv_format
+TYPE = CSV
+FIELD_DELIMITER = ','
+SKIP_HEADER = 1;
+CREATE FILE FORMAT json_format
+TYPE = JSON;
+
+CREATE STAGE election_stage;
+SHOW STAGES;
+use schema stage;
+LIST @election_stage;
+CREATE OR REPLACE FILE FORMAT csv_format
+TYPE = CSV
+FIELD_DELIMITER = ','
+SKIP_HEADER = 1;
+COPY INTO RAW.RAW_VOTERS
+FROM @election_stage/voters.csv
+FILE_FORMAT = (FORMAT_NAME = csv_format);
+COPY INTO RAW.RAW_CANDIDATES
+FROM @election_stage/candidates.csv
+FILE_FORMAT = (FORMAT_NAME = csv_format);
+COPY INTO RAW.RAW_BOOTHS
+FROM @election_stage/booths.csv
+FILE_FORMAT = (FORMAT_NAME = csv_format);
+COPY INTO RAW.RAW_VOTES
+FROM @election_stage/votes.csv
+FILE_FORMAT = (
+    TYPE = CSV
+    FIELD_DELIMITER = ','
+    SKIP_HEADER = 1
+    TIMESTAMP_FORMAT = 'MM/DD/YYYY HH24:MI'
+);
+SELECT *
+FROM RAW.RAW_VOTES
+LIMIT 10;
+COPY INTO RAW.RAW_ALERTS_JSON
+FROM @election_stage/alerts.json
+FILE_FORMAT = (FORMAT_NAME = json_format);
+SELECT COUNT(*) FROM RAW.RAW_VOTERS;
+
+SELECT COUNT(*) FROM RAW.RAW_CANDIDATES;
+
+SELECT COUNT(*) FROM RAW.RAW_BOOTHS;
+
+SELECT COUNT(*) FROM RAW.RAW_VOTES;
+
+SELECT COUNT(*) FROM RAW.RAW_ALERTS_JSON;
+CREATE OR REPLACE TABLE STAGE.STAGE_VOTERS AS
+SELECT DISTINCT
+    voter_id,
+    TRIM(voter_name) AS voter_name,
+    TRIM(constituency) AS constituency,
+    age,
+    UPPER(voter_status) AS voter_status
+FROM RAW.RAW_VOTERS
+WHERE age >= 18;
+CREATE OR REPLACE TABLE STAGE.STAGE_CANDIDATES AS
+SELECT DISTINCT
+    candidate_id,
+    TRIM(candidate_name) AS candidate_name,
+    TRIM(political_party) AS political_party,
+    TRIM(constituency) AS constituency,
+    election_year
+FROM RAW.RAW_CANDIDATES;
+CREATE OR REPLACE TABLE STAGE.STAGE_BOOTHS AS
+SELECT DISTINCT
+    booth_id,
+    TRIM(booth_location) AS booth_location,
+    TRIM(constituency) AS constituency,
+    UPPER(operational_status) AS operational_status
+FROM RAW.RAW_BOOTHS;
+CREATE OR REPLACE TABLE STAGE.STAGE_VOTES AS
+SELECT DISTINCT
+    vote_id,
+    voter_id,
+    candidate_id,
+    booth_id,
+    voting_timestamp,
+    UPPER(vote_status) AS vote_status
+FROM RAW.RAW_VOTES
+WHERE vote_status IN ('VALID', 'INVALID', 'REJECTED');
+CREATE OR REPLACE TABLE STAGE.STAGE_VOTES AS
+SELECT DISTINCT
+    vote_id,
+    voter_id,
+    candidate_id,
+    booth_id,
+    voting_timestamp,
+    UPPER(vote_status) AS vote_status
+FROM RAW.RAW_VOTES
+WHERE vote_status IN ('VALID', 'INVALID', 'REJECTED');
+SELECT COUNT(*) FROM STAGE.STAGE_VOTERS;
+SELECT COUNT(*) FROM STAGE.STAGE_VOTES;
+SELECT vote_id, COUNT(*)
+FROM RAW.RAW_VOTES
+GROUP BY vote_id
+HAVING COUNT(*) > 1;
+SELECT *
+FROM STAGE.STAGE_VOTES
+WHERE vote_status != 'VALID';
+SELECT
+    v.vote_id,
+    b.booth_id,
+    b.operational_status
+FROM STAGE.STAGE_VOTES v
+JOIN STAGE.STAGE_BOOTHS b
+ON v.booth_id = b.booth_id
+WHERE b.operational_status = 'CLOSED';
+INSERT INTO CORE.DIM_VOTER (
+    voter_id,
+    voter_name,
+    constituency,
+    age,
+    voter_status
+)
+SELECT
+    voter_id,
+    voter_name,
+    constituency,
+    age,
+    voter_status
+FROM STAGE.STAGE_VOTERS;
+SELECT *
+FROM CORE.DIM_VOTER
+LIMIT 10;
+INSERT INTO CORE.DIM_CANDIDATE (
+    candidate_id,
+    candidate_name,
+    political_party,
+    constituency,
+    election_year
+)
+SELECT
+    candidate_id,
+    candidate_name,
+    political_party,
+    constituency,
+    election_year
+FROM STAGE.STAGE_CANDIDATES;
+INSERT INTO CORE.DIM_BOOTH (
+    booth_id,
+    booth_location,
+    constituency,
+    operational_status
+)
+SELECT
+    booth_id,
+    booth_location,
+    constituency,
+    operational_status
+FROM STAGE.STAGE_BOOTHS;
+INSERT INTO CORE.DIM_DATE (
+    date_key,
+    full_date,
+    day,
+    month,
+    year,
+    quarter
+)
+SELECT DISTINCT
+    TO_NUMBER(TO_CHAR(voting_timestamp, 'YYYYMMDD')) AS date_key,
+    CAST(voting_timestamp AS DATE) AS full_date,
+    DAY(voting_timestamp),
+    MONTH(voting_timestamp),
+    YEAR(voting_timestamp),
+    QUARTER(voting_timestamp)
+FROM STAGE.STAGE_VOTES;
+INSERT INTO CORE.FACT_VOTES (
+    vote_id,
+    voter_key,
+    candidate_key,
+    booth_key,
+    date_key,
+    voting_timestamp,
+    vote_status
+)
+SELECT
+    v.vote_id,
+    dv.voter_key,
+    dc.candidate_key,
+    db.booth_key,
+    TO_NUMBER(TO_CHAR(v.voting_timestamp, 'YYYYMMDD')) AS date_key,
+    v.voting_timestamp,
+    v.vote_status
+FROM STAGE.STAGE_VOTES v
+JOIN CORE.DIM_VOTER dv
+    ON v.voter_id = dv.voter_id
+JOIN CORE.DIM_CANDIDATE dc
+    ON v.candidate_id = dc.candidate_id
+JOIN CORE.DIM_BOOTH db
+    ON v.booth_id = db.booth_id;
+    SELECT
+    c.candidate_name,
+    COUNT(*) AS total_votes
+FROM CORE.FACT_VOTES f
+JOIN CORE.DIM_CANDIDATE c
+ON f.candidate_key = c.candidate_key
+GROUP BY c.candidate_name
+ORDER BY total_votes DESC;
+SELECT
+    v.constituency,
+    COUNT(*) AS total_votes
+FROM CORE.FACT_VOTES f
+JOIN CORE.DIM_VOTER v
+ON f.voter_key = v.voter_key
+GROUP BY v.constituency
+ORDER BY total_votes DESC;
+SELECT
+    vote_status,
+    COUNT(*) AS total
+FROM CORE.FACT_VOTES
+GROUP BY vote_status;
+CREATE OR REPLACE TABLE MART.MART_CANDIDATE_RESULTS AS
+SELECT
+    c.candidate_name,
+    c.political_party,
+    c.constituency,
+    COUNT(*) AS total_votes
+FROM CORE.FACT_VOTES f
+JOIN CORE.DIM_CANDIDATE c
+ON f.candidate_key = c.candidate_key
+WHERE f.vote_status = 'VALID'
+GROUP BY
+    c.candidate_name,
+    c.political_party,
+    c.constituency;
+    CREATE OR REPLACE TABLE MART.MART_CONSTITUENCY_SUMMARY AS
+SELECT
+    v.constituency,
+    COUNT(*) AS total_votes,
+    SUM(CASE WHEN f.vote_status = 'INVALID' THEN 1 ELSE 0 END) AS invalid_votes,
+    SUM(CASE WHEN f.vote_status = 'REJECTED' THEN 1 ELSE 0 END) AS rejected_votes
+FROM CORE.FACT_VOTES f
+JOIN CORE.DIM_VOTER v
+ON f.voter_key = v.voter_key
+GROUP BY v.constituency;
+CREATE OR REPLACE TABLE MART.MART_BOOTH_ANALYTICS AS
+SELECT
+    b.booth_location,
+    b.constituency,
+    b.operational_status,
+    COUNT(*) AS total_votes
+FROM CORE.FACT_VOTES f
+JOIN CORE.DIM_BOOTH b
+ON f.booth_key = b.booth_key
+GROUP BY
+    b.booth_location,
+    b.constituency,
+    b.operational_status;
+    CREATE OR REPLACE TABLE MART.MART_RISK_ANALYTICS AS
+SELECT
+    v.constituency,
+    COUNT(*) AS total_votes,
+    
+    SUM(CASE WHEN f.vote_status = 'INVALID' THEN 1 ELSE 0 END) AS invalid_votes,
+
+    CASE
+        WHEN SUM(CASE WHEN f.vote_status = 'INVALID' THEN 1 ELSE 0 END) > 20
+        THEN 'HIGH RISK'
+
+        WHEN SUM(CASE WHEN f.vote_status = 'INVALID' THEN 1 ELSE 0 END) > 10
+        THEN 'MEDIUM RISK'
+
+        ELSE 'LOW RISK'
+    END AS risk_level
+
+FROM CORE.FACT_VOTES f
+JOIN CORE.DIM_VOTER v
+ON f.voter_key = v.voter_key
+GROUP BY v.constituency;
+SHOW TABLES IN SCHEMA MART;
+SELECT *
+FROM MART.MART_CANDIDATE_RESULTS
+ORDER BY total_votes DESC;
+SELECT *
+FROM MART.MART_RISK_ANALYTICS
+ORDER BY invalid_votes DESC;
+SELECT *
+FROM MART.MART_BOOTH_ANALYTICS
+ORDER BY total_votes DESC;
+CREATE OR REPLACE STREAM STAGE.VOTE_STREAM
+ON TABLE RAW.RAW_VOTES;
+SHOW STREAMS;
+INSERT INTO RAW.RAW_VOTES
+VALUES (
+    'VT9999',
+    'V10',
+    'C5',
+    'B2',
+    CURRENT_TIMESTAMP(),
+    'VALID'
+);
+SELECT *
+FROM STAGE.VOTE_STREAM;
+CREATE OR REPLACE TASK STAGE.PROCESS_NEW_VOTES
+WAREHOUSE = ELECTION_WH
+SCHEDULE = '1 MINUTE'
+AS
+
+INSERT INTO STAGE.STAGE_VOTES
+SELECT DISTINCT
+    vote_id,
+    voter_id,
+    candidate_id,
+    booth_id,
+    voting_timestamp,
+    UPPER(vote_status)
+FROM STAGE.VOTE_STREAM
+WHERE vote_status IN ('VALID', 'INVALID', 'REJECTED');
+ALTER TASK STAGE.PROCESS_NEW_VOTES RESUME;
+SHOW TASKS;
+INSERT INTO RAW.RAW_VOTES
+VALUES (
+    'VT10000',
+    'V20',
+    'C7',
+    'B5',
+    CURRENT_TIMESTAMP(),
+    'VALID'
+);
+SELECT *
+FROM STAGE.STAGE_VOTES
+WHERE vote_id = 'VT10000';
+SHOW TASKS;
+SELECT *
+FROM STAGE.VOTE_STREAM;
+SELECT *
+FROM STAGE.STAGE_VOTES
+ORDER BY voting_timestamp DESC;
+CREATE ROLE ADMIN_ROLE;
+
+CREATE ROLE ANALYST_ROLE;
+
+CREATE ROLE VIEWER_ROLE;
+GRANT USAGE ON DATABASE ELECTION_ANALYTICS_DB
+TO ROLE ANALYST_ROLE;
+
+GRANT USAGE ON DATABASE ELECTION_ANALYTICS_DB
+TO ROLE VIEWER_ROLE;
+GRANT USAGE ON SCHEMA MART
+TO ROLE ANALYST_ROLE;
+
+GRANT USAGE ON SCHEMA MART
+TO ROLE VIEWER_ROLE;
+GRANT SELECT ON ALL TABLES IN SCHEMA MART
+TO ROLE ANALYST_ROLE;
+
+GRANT SELECT ON ALL TABLES IN SCHEMA MART
+TO ROLE VIEWER_ROLE;
+CREATE OR REPLACE MASKING POLICY SECURITY.MASK_VOTER_NAME
+AS (val STRING)
+RETURNS STRING ->
+
+CASE
+    WHEN CURRENT_ROLE() = 'ADMIN_ROLE'
+    THEN val
+
+    ELSE 'MASKED'
+END;
+ALTER TABLE CORE.DIM_VOTER
+MODIFY COLUMN voter_name
+SET MASKING POLICY SECURITY.MASK_VOTER_NAME;
+USE ROLE ACCOUNTADMIN;
+SELECT voter_name
+FROM CORE.DIM_VOTER
+LIMIT 5;
+
+ALTER TABLE CORE.DIM_VOTER
+MODIFY COLUMN voter_name
+UNSET MASKING POLICY;
+USE ROLE ANALYST_ROLE;
+CREATE OR REPLACE MASKING POLICY SECURITY.MASK_VOTER_NAME
+AS (val STRING)
+RETURNS STRING ->
+
+CASE
+    WHEN CURRENT_ROLE() IN ('ADMIN_ROLE','ACCOUNTADMIN')
+    THEN val
+
+    ELSE 'MASKED'
+END;
+ALTER TABLE CORE.DIM_VOTER
+MODIFY COLUMN voter_name
+SET MASKING POLICY SECURITY.MASK_VOTER_NAME;
+SELECT voter_name
+FROM CORE.DIM_VOTER
+LIMIT 5;
+USE ROLE VIEWER_ROLE;
+
+SELECT voter_name
+FROM CORE.DIM_VOTER
+LIMIT 5;
+CREATE OR REPLACE ROW ACCESS POLICY
+SECURITY.CONSTITUENCY_POLICY
+
+AS (constituency STRING)
+RETURNS BOOLEAN ->
+
+CASE
+    WHEN CURRENT_ROLE() = 'ADMIN_ROLE'
+    THEN TRUE
+
+    WHEN CURRENT_ROLE() = 'ANALYST_ROLE'
+    THEN TRUE
+
+    ELSE constituency = 'Chennai South'
+END;
+ALTER TABLE MART.MART_CONSTITUENCY_SUMMARY
+ADD ROW ACCESS POLICY
+SECURITY.CONSTITUENCY_POLICY
+ON (constituency);
+ALTER TABLE CORE.DIM_VOTER
+ADD SEARCH OPTIMIZATION;
+SHOW TABLES LIKE 'DIM_VOTER';
+SELECT *
+FROM CORE.DIM_VOTER
+WHERE constituency = 'Chennai South';
+SHOW SCHEMAS LIKE 'MART';
+show tables;
+CREATE OR REPLACE VIEW MART.VW_ELECTION_SUMMARY AS
+SELECT
+    CONSTITUENCY,
+    TOTAL_VOTES,
+    INVALID_VOTES,
+    REJECTED_VOTES
+FROM MART.MART_CONSTITUENCY_SUMMARY;
+CREATE OR REPLACE VIEW MART.VW_HIGH_RISK_BOOTHS AS
+SELECT
+    CONSTITUENCY,
+    TOTAL_VOTES,
+    INVALID_VOTES,
+    RISK_LEVEL
+FROM MART.MART_RISK_ANALYTICS
+WHERE RISK_LEVEL = 'HIGH';
+select * from MART.VW_HIGH_RISK_BOOTHS;
+SELECT
+    v.voter_name,
+    c.candidate_name,
+    b.constituency
+FROM CORE.FACT_VOTES f
+JOIN CORE.DIM_VOTER v
+    ON f.voter_key = v.voter_key
+JOIN CORE.DIM_CANDIDATE c
+    ON f.candidate_key = c.candidate_key
+JOIN CORE.DIM_BOOTH b
+    ON f.booth_key = b.booth_key;
+
+    SELECT
+    CONSTITUENCY,
+    SUM(TOTAL_VOTES) AS TOTAL_VOTES,
+    COUNT(*) AS BOOTH_COUNT
+FROM MART.MART_BOOTH_ANALYTICS
+GROUP BY CONSTITUENCY;
+SELECT COUNT(*) FROM CORE.FACT_VOTES;
